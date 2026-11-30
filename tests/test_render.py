@@ -2,6 +2,7 @@
 """Pictures of converted faces, rendered in software, against the geometry they were made with."""
 import json
 import math
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -161,6 +162,75 @@ class Shapes(Rendered):
         self.at(p, (20, 225), "#000000")
 
 
+    def test_more_gradients(self):
+        for colors, positions, wanted in (
+                ("#ff0000 #ff0000 #0000ff #0000ff", "0 0.5 0.5 1", ((45, "#ff0000"), (170, "#ff0000"), (190, "#0000ff"), (315, "#0000ff"))),
+                ("#ff0000 #00ff00 #0000ff #ffff00 #ff00ff #00ffff #ffffff #808080 #ff8000", "0 0.125 0.25 0.375 0.5 0.625 0.75 0.875 1",
+                 ((45, "#00ff00"), (90, "#0000ff"), (180, "#ff00ff"), (270, "#ffffff")))):
+            p = self.picture(part(f"""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="0" endAngle="360">
+                <Stroke color="#ffffff" thickness="20"><SweepGradient centerX="225" centerY="225" startAngle="0" endAngle="360"
+                colors="{colors}" positions="{positions}"/></Stroke></Arc>"""))
+            for angle, color in wanted:
+                self.at(p, polar(angle, 150), color, 20)
+
+    def test_gradient_that_moves(self):
+        p = self.picture(part("""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="0" endAngle="180">
+            <Stroke color="#ffffff" thickness="20"><SweepGradient centerX="225" centerY="225" startAngle="0" endAngle="90" colors="#ff0000 #0000ff"
+            positions="0 1"><Transform target="endAngle" value="[SECOND] * 2"/></SweepGradient></Stroke></Arc>"""), state={"time": "2026-11-30T12:00:50"})
+        for angle, color in ((2, "#fa0005"), (50, "#800080"), (99, "#0300fc"), (150, "#0000ff")):
+            self.at(p, polar(angle, 150), color, 20)
+
+    def test_gradient_beyond_a_round_end_is_the_last_colour(self):
+        p = self.picture(part("""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="90" endAngle="180">
+            <Stroke color="#ffffff" thickness="30" cap="ROUND"><SweepGradient centerX="225" centerY="225" startAngle="90" endAngle="180"
+            colors="#ff0000 #0000ff" positions="0 1"/></Stroke></Arc>"""))
+        self.at(p, polar(86, 150), "#0000ff", 20)
+        self.at(p, polar(94, 150), "#f4000b", 24)
+
+    def test_nearly_whole(self):
+        for start, end, cap, inside, outside in ((0, 352, "SQUARE", (0, 90, 180, 270, 356), ()), (0, 355, "ROUND", (0, 90, 180, 270), ()),
+                                                 (0, 340, "BUTT", (1, 180, 339), (345, 355)), (-100, 30, "ROUND", (-100, -30, 29), (60, 180)),
+                                                 (300, 500, "BUTT", (301, 360, 499), (270, 150))):
+            p = self.picture(part(f"""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="{start}" endAngle="{end}">
+                <Stroke color="#ff0000" thickness="24" cap="{cap}"/></Arc>"""))
+            for a in inside:
+                self.at(p, polar(a, 150), "#ff0000")
+            for a in outside:
+                self.at(p, polar(a, 150), "#000000")
+
+    def test_dash_phase_and_dots(self):
+        unit = 2 * math.pi * 150 / 360
+        p = self.picture(part(f"""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="0" endAngle="180">
+            <Stroke color="#ff0000" thickness="20" dashIntervals="{10 * unit} {10 * unit}" dashPhase="{-5 * unit}"/></Arc>"""))
+        for a, color in ((2, "#000000"), (10, "#ff0000"), (20, "#000000"), (30, "#ff0000")):
+            self.at(p, polar(a, 150), color)
+        p = self.picture(part(f"""<Arc centerX="225" centerY="225" width="300" height="300" startAngle="0" endAngle="180">
+            <Stroke color="#ff0000" thickness="20" cap="ROUND" dashIntervals="0 {30 * unit}"/></Arc>"""))
+        for a, color in ((0, "#ff0000"), (15, "#000000"), (30, "#ff0000"), (60, "#ff0000")):
+            self.at(p, polar(a, 150), color)
+
+    def test_nothing_that_is_drawn_off_the_screen(self):
+        for name, xml in {**faces.ALL, "arc": watchface(part('<Arc centerX="1" centerY="1" width="9" height="9" startAngle="0" endAngle="9">'
+                                                              '<Stroke color="#ff0000" thickness="1"/></Arc>'))}.items():
+            files, _ = facekit.convert(xml)
+            for path, data in package.layout("test", files, {}).items():
+                self.assertFalse(path.endswith((".qsb", ".frag")), path)
+                if path.endswith(".qml"):
+                    code = "\n".join(l for l in data.decode().splitlines() if not l.strip().startswith("//"))
+                    for word in ("ShaderEffect", "grabToImage", "Canvas"):
+                        self.assertNotIn(word, code, (name, path))
+
+
+class InOldOpenGLES(Shapes):
+    """All the shapes again, in OpenGL ES 2"""
+
+    def setUp(self):
+        os.environ["WFF_GLES_VERSION"] = "2 0"
+
+    def tearDown(self):
+        del os.environ["WFF_GLES_VERSION"]
+
+
 class TextAndPictures(Rendered):
     def test_box_font_is_where_its_metrics_put_it(self):
         text = '<Text align="{}"><Font family="box" size="100" color="#ff0000">8</Font></Text>'
@@ -195,6 +265,45 @@ class TextAndPictures(Rendered):
                          + part('<Image resource="grey"/>', "PartImage", x=200, y=10, width=40, height=40, tintColor="#ff8000"))
         for where, color in (((12, 12), "#ffffff"), ((107, 57), "#ffffff"), ((113, 30), "#000000"), ((220, 30), "#804000")):
             self.at(p, where, color)
+
+    def test_tints_of_a_configuration(self):
+        head = ('<UserConfigurations><ColorConfiguration id="c" displayName="c" defaultValue="a"><ColorOption id="a" colors="#ff8000"/>'
+                '<ColorOption id="b" colors="#80ff8000"/></ColorConfiguration></UserConfigurations><BitmapFonts><BitmapFont name="b">'
+                '<Character name="1" resource="green" width="40" height="40"/></BitmapFont></BitmapFonts>')
+        images = {"green": (".png", facekit.picture(40, 40, "#00ff00")), "white": (".png", facekit.picture(40, 40, "#ffffff"))}
+        scene = (part('<Image resource="green"/>', "PartImage", x=0, y=0, width=40, height=40, tintColor="[CONFIGURATION.c.0]")
+                 + part('<Image resource="white"/>', "PartImage", x=100, y=0, width=40, height=40, tintColor="[CONFIGURATION.c.0]")
+                 + part('<HourHand x="200" y="0" width="40" height="40" resource="green" tintColor="[CONFIGURATION.c.0]"/>', "AnalogClock")
+                 + part('<Text><BitmapFont family="b" size="40" color="[CONFIGURATION.c.0]">1</BitmapFont></Text>', "PartText", x=300, y=0, width=40, height=40))
+        (a, b), said, _ = render(watchface(scene, head), [{}, {"conf": {"/org/asteroidos/watchfaces/test/c": "b"}}], images=images)
+        self.assertEqual(said, [])
+        for where, first, second in (((20, 20), "#008000", "#004000"), ((120, 20), "#ff8000", "#804000"), ((220, 20), "#008000", "#004000"),
+                                     ((320, 20), "#008000", "#004000")):
+            self.at(a, where, first)
+            self.at(b, where, second)
+
+    def test_filter_below_a_tint(self):
+        head = ('<UserConfigurations><ColorConfiguration id="c" displayName="c" defaultValue="a"><ColorOption id="a" colors="#ffffff"/>'
+                "</ColorConfiguration></UserConfigurations>")
+        body = '<Image resource="white"/><ImageFilters><HsbFilter brightness="0.5"/></ImageFilters>'
+        for tint, more in (("#ffffff", ""), ("[CONFIGURATION.c.0]", ""), ("#000000", '<Transform target="tintColor" value="#ffffff"/>')):
+            p = self.picture(part(body + more, "PartImage", x=0, y=0, width=40, height=40, tintColor=tint), head)
+            self.at(p, (20, 20), "#7f7f7f")
+
+    def test_tint_that_changes(self):
+        scene = part('<Image resource="white"/><Variant mode="AMBIENT" target="tintColor" value="#80ff8000"/>', "PartImage", x=0, y=0, width=40, height=40,
+                     tintColor="#00ff00")
+        (a, b), said, _ = render(watchface(scene), [{}, {"ambient": True}])
+        self.assertEqual(said, [])
+        self.at(a, (20, 20), "#00ff00")
+        self.at(b, (20, 20), "#804000")
+        _, entries = facekit.convert(watchface(scene.replace("white", "wide")))
+        self.assertTrue(any("as if it were grey" in e.message for e in entries))
+
+    def test_transparent_tint_of_a_group(self):
+        p = self.picture('<Group name="g" x="0" y="0" width="450" height="450" tintColor="#80ff8000">'
+                         + part('<Rectangle x="0" y="0" width="100" height="100"><Fill color="#ffffff"/></Rectangle>') + "</Group>")
+        self.at(p, (50, 50), "#804000")
 
     def test_tint_of_a_group(self):
         p = self.picture('<Group name="g" x="0" y="0" width="450" height="450" tintColor="#ff0000">'
@@ -292,7 +401,7 @@ class Data(Rendered):
 
     def test_configurations(self):
         key = "/org/asteroidos/watchfaces/test/"
-        states = [{}, {"conf": {key + "l": "a", key + "b": "FALSE", key + "c": "g"}}]
+        states = [{"conf": {key + "scene/background": "own"}}, {"conf": {key + "scene/background": "own", key + "l": "a", key + "b": "FALSE", key + "c": "g"}}]
         (first, second), said, _ = render(faces.CONFIGURATIONS, states)
         self.assertEqual(said, [])
         # The default flavour chooses b; the background is the second colour

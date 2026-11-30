@@ -57,6 +57,27 @@ Window {
         height: 450
         clip: true
 
+        // As in the launcher: the wallpaper, and black over it in ambient mode
+        Item {
+            id: wallpaper
+            readonly property string kind: window.current.wallpaper || "black"
+            anchors.fill: parent
+            visible: kind !== "none"
+
+            Rectangle { anchors.fill: parent; color: wallpaper.kind === "light" ? "#f0f0f0" : wallpaper.kind === "dark" ? "#101830" : wallpaper.kind === "busy" ? "#808080" : "black" }
+            Repeater {
+                model: wallpaper.kind === "busy" ? 15 * 15 : 0
+                Rectangle {
+                    required property int index
+                    x: index % 15 * 30
+                    y: Math.floor(index / 15) * 30
+                    width: 30
+                    height: 30
+                    color: Qt.hsla((index * 37 % 100) / 100, 0.6, 0.15 + (index * 53 % 70) / 100, 1)
+                }
+            }
+            Rectangle { anchors.fill: parent; color: "black"; visible: window.displayAmbient }
+        }
         Loader { id: face; anchors.fill: parent; visible: !settings.sourceComponent }
         Rectangle { anchors.fill: parent; color: "black"; visible: settings.sourceComponent !== null }
         Loader { id: settings; width: parent.width; height: Math.max(parent.height, item ? item.implicitHeight : 0) }
@@ -64,15 +85,8 @@ Window {
 
     Timer {
         id: wait
-        property int rounds: 0
         interval: 250
-        onTriggered: {
-            // The face may still be looking at its shaders
-            if (face.item.settled === false && !window.current.ambient && !window.current.settings && rounds++ < 40)
-                return restart()
-            rounds = 0
-            last.restart()
-        }
+        onTriggered: last.restart()
     }
     Timer {
         id: last
