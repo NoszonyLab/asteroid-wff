@@ -38,8 +38,8 @@ It prints what it had to approximate or refuse, with the lines of `watchface.xml
 | `--preview IMAGE` | another preview than the face's own |
 | `--ipk` | also a package, with `--package-version` and `--license` |
 
-Sources for complications: `battery`, `steps`, `heart-rate`, `notifications`, `date`, `weekday`, `high`, `low`,
-`weather`.
+Sources for complications: `battery`, `steps`, `heart-rate`, `notifications`, `date`, `weekday`, `temperature`,
+`feels-like`, `uv`, `high`, `low`, `weather`.
 
 ## Install
 
@@ -58,7 +58,8 @@ The options of a face are in dconf below `/org/asteroidos/watchfaces/<name>/`, t
 
 ## What AsteroidOS does not have
 
-- current and hourly weather, UV index, chance of rain: the face gets today's highest and lowest temperature
+- chance of rain. Weather now, feels-like and steps of three hours come from an AsteroidOSSync that sends them; without
+  it the face gets the highest and lowest temperature of the days. The UV index only if the phone sends one
 - sources of other apps: a slot gets the nearest one of the watch, or stays empty
 - pictures from the phone, animated pictures, taps on a face, motion effects
 

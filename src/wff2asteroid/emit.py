@@ -28,7 +28,7 @@ WIDTHS = {"ULTRA_CONDENSED": 50, "EXTRA_CONDENSED": 62, "CONDENSED": 75, "SEMI_C
 SYSTEM_PROVIDERS = {"STEP_COUNT": "steps", "WATCH_BATTERY": "battery", "HEART_RATE": "heart-rate",
                     "UNREAD_NOTIFICATION_COUNT": "notifications", "DATE": "date", "DAY_OF_WEEK": "weekday",
                     "DAY_AND_DATE": "date", "EMPTY": ""}
-PROVIDER_HINTS = (("steps", "steps"), ("heartrate", "heart-rate"), ("heart_rate", "heart-rate"), ("battery", "battery"))
+PROVIDER_HINTS = (("feelslike", "feels-like"), ("feels_like", "feels-like"), ("uvindex", "uv"), ("steps", "steps"), ("heartrate", "heart-rate"), ("heart_rate", "heart-rate"), ("battery", "battery"))
 SOURCE_TYPES = {
     "battery": {"RANGED_VALUE", "SHORT_TEXT", "MONOCHROMATIC_IMAGE"},
     "steps": {"GOAL_PROGRESS", "RANGED_VALUE", "SHORT_TEXT", "MONOCHROMATIC_IMAGE"},
@@ -36,12 +36,14 @@ SOURCE_TYPES = {
     "notifications": {"SHORT_TEXT", "MONOCHROMATIC_IMAGE"},
     "date": {"SHORT_TEXT", "LONG_TEXT", "MONOCHROMATIC_IMAGE"},
     "weekday": {"SHORT_TEXT", "LONG_TEXT"},
+    "feels-like": {"SHORT_TEXT"}, "temperature": {"SHORT_TEXT"}, "uv": {"RANGED_VALUE", "SHORT_TEXT"},
     "high": {"SHORT_TEXT"}, "low": {"SHORT_TEXT"}, "weather": {"SHORT_TEXT", "LONG_TEXT"},
 }
 SOURCE_LABELS = {
     "": ("Empty", "Puste"), "battery": ("Battery", "Bateria"), "steps": ("Steps", "Kroki"),
     "heart-rate": ("Heart rate", "Tętno"), "notifications": ("Notifications", "Powiadomienia"),
     "date": ("Date", "Data"), "weekday": ("Day of the week", "Dzień tygodnia"),
+    "feels-like": ("Feels like", "Odczuwalna"), "temperature": ("Temperature", "Temperatura"), "uv": ("UV index", "Indeks UV"),
     "high": ("Highest today", "Najwyższa dziś"), "low": ("Lowest today", "Najniższa dziś"), "weather": ("Weather", "Pogoda"),
 }
 # Attributes that decide how much is drawn
@@ -111,6 +113,7 @@ class Emitter:
         self.dark = 0               # inside of what cannot be seen in ambient mode
         self.options = []           # tests of the options it is in
         self.ambient_steps = set()
+        self.hours = False
         self.ambient_slots = []
         self.step_goal = None
 
@@ -164,6 +167,8 @@ class Emitter:
             return f"root.t_{base}"
         if base in ("STEP_COUNT", "STEP_PERCENT"):
             self.note_steps()
+        if base.startswith("WEATHER.HOURS."):
+            self.hours = True
         if base in sources.WATCH:
             if base in sources.NEEDS:
                 self.needs.add(sources.NEEDS[base])
@@ -1687,6 +1692,11 @@ class Emitter:
         labels = {"wallpaper": ("Wallpaper", "Tapeta"), "own": ("Of the face", "Tarczy")}
         options = ", ".join(f"{{ id: {q(o)}, label: {self.label(labels[o])} }}" for o in ("wallpaper", "own"))
         rows.append(f"{{ title: {self.label(('Background', 'Tło'))}, config: background, options: [{options}] }}")
+        if self.hours:
+            values += block("ConfigurationValue", ["id: hourWidth", f"key: {q(f'{DEFAULT_PATH}/{self.name}/scene/hours')}", 'defaultValue: "1"'])
+            options = ", ".join(f'{{ id: "{o}", label: {self.label(text)} }}' for o, text in (
+                ("1", ("The next hours", "Kolejne godziny")), ("3", ("Every three hours", "Co trzy godziny"))))
+            rows.append(f"{{ title: {self.label(('Forecast', 'Prognoza'))}, config: hourWidth, options: [{options}] }}")
         stepping = "steps" in self.needs or any("steps" in v["options"] for v in self.slots.values())
         if stepping:
             goals = sorted({4000, 6000, 8000, 10000, 12000, 15000, 20000} | ({self.step_goal} if self.step_goal else set()))
@@ -1717,7 +1727,8 @@ class Emitter:
             "stepsInAmbient: " + (" || ".join(sorted(self.ambient_steps) + [
                 f"slot_{s}.value === {q('steps')}" + (f" && ({t})" if t else "") for s, t in self.ambient_slots]) or "false"),
             f"wantNotifications: {wants('notifications', 'notifications')}"]
-            + (["stepGoal: stepGoal.value"] if stepping else []))
+            + (["stepGoal: stepGoal.value"] if stepping else [])
+            + (["hourWidth: hourWidth.value"] if self.hours else []))
         for name, (font, _) in self.fonts.items():
             body += block("FontLoader", [f"id: {font}", f"source: {q(f'{self.name}/fonts/{self.ident('font', name)}.ttf')}"])
         stage = [f"width: {self.width}", f"height: {self.height}", "anchors.centerIn: parent",

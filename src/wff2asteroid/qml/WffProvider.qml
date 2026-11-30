@@ -22,6 +22,9 @@ QtObject {
         "notifications": ["SHORT_TEXT", "MONOCHROMATIC_IMAGE"],
         "date": ["SHORT_TEXT", "LONG_TEXT", "MONOCHROMATIC_IMAGE"],
         "weekday": ["SHORT_TEXT", "LONG_TEXT"],
+        "feels-like": ["SHORT_TEXT"],
+        "temperature": ["SHORT_TEXT"],
+        "uv": ["RANGED_VALUE", "SHORT_TEXT"],
         "high": ["SHORT_TEXT"],
         "low": ["SHORT_TEXT"],
         "weather": ["SHORT_TEXT", "LONG_TEXT"]
@@ -29,6 +32,9 @@ QtObject {
     readonly property string type: {
         var mine = types[source] || []
         if ((source === "high" || source === "low" || source === "weather") && data.weatherDays <= 0)
+            return "EMPTY"
+        if (source === "feels-like" && !data.feelsLikeKnown || source === "temperature" && !data.weatherAvailable
+                || source === "uv" && data.uv < 0)
             return "EMPTY"
         if (source === preferredSource && mine.indexOf(preferredType) >= 0 && accepted.indexOf(preferredType) >= 0)
             return preferredType
@@ -45,6 +51,9 @@ QtObject {
         case "notifications": return String(data.notifications)
         case "date": return String(dayNow.getDate())
         case "weekday": return locale.standaloneDayName(dayNow.getDay(), 1)
+        case "feels-like": return data.feelsLike + "°"
+        case "temperature": return data.currentTemperature + "°"
+        case "uv": return String(Math.round(data.uv))
         case "high": return data.weatherHigh(0) + "°"
         case "low": return data.weatherLow(0) + "°"
         case "weather": return data.weatherName(0)
@@ -52,10 +61,10 @@ QtObject {
         return ""
     }
     readonly property string title: source === "date" ? locale.standaloneMonthName(dayNow.getMonth(), 1) : ""
-    readonly property real value: source === "battery" ? data.batteryPercent : source === "steps" ? data.steps : 0
+    readonly property real value: source === "battery" ? data.batteryPercent : source === "steps" ? data.steps : source === "uv" ? data.uv : 0
     readonly property real minimum: 0
-    readonly property real maximum: source === "steps" ? data.stepGoal : 100
+    readonly property real maximum: source === "steps" ? data.stepGoal : source === "uv" ? 11 : 100
     readonly property string icon: ({ "battery": "battery", "steps": "steps", "heart-rate": "heart",
-                                      "notifications": "bell", "date": "calendar", "high": "temperature",
+                                      "notifications": "bell", "date": "calendar", "high": "temperature", "feels-like": "temperature", "temperature": "temperature", "uv": "sun",
                                       "low": "temperature" })[source] || ""
 }
