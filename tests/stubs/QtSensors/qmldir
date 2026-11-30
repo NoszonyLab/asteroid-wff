@@ -1,0 +1,3 @@
+module QtSensors
+StepCounterSensor 5.0 StepCounterSensor.qml
+HrmSensor 5.0 HrmSensor.qml

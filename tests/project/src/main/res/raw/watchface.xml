@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WatchFace width="450" height="450">
+  <Metadata key="CLOCK_TYPE" value="DIGITAL"/>
+  <Scene backgroundColor="#ff000000">
+    <PartImage x="200" y="200" width="50" height="50"><Image resource="square"/></PartImage>
+  </Scene>
+</WatchFace>

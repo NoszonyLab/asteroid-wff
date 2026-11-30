@@ -1,0 +1,2 @@
+module Watch
+singleton Watch 1.0 Watch.qml
