@@ -3,37 +3,19 @@
 import QtQuick
 import QtQuick.Effects
 
-// Multiplies what it is the layer effect of with a colour. Without shaders of its own it colours it, which is the
-// same for what is white or grey.
+// Colours what it is the layer effect of: the same as a multiplication for what is white or grey.
+// The opacity of a layer effect is that of its item, so the one of the colour is inside.
 Item {
     id: root
 
     property var source
-    property bool shaders
     property color tint: "white"
 
-    Loader {
+    MultiEffect {
         anchors.fill: parent
-        sourceComponent: root.shaders ? multiply : color
-    }
-    Component {
-        id: multiply
-
-        ShaderEffect {
-            readonly property var source: root.source
-            readonly property color tint: root.tint
-
-            fragmentShader: Qt.resolvedUrl("tint.frag.qsb")
-        }
-    }
-    Component {
-        id: color
-
-        MultiEffect {
-            source: root.source
-            colorization: 1
-            colorizationColor: root.tint
-            opacity: root.tint.a
-        }
+        source: root.source
+        colorization: 1
+        colorizationColor: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 1)
+        opacity: root.tint.a
     }
 }

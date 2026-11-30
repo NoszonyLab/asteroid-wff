@@ -12,6 +12,8 @@ Item {
     // The face on the screen of the launcher, not its preview or the settings
     property bool live
     property bool ambient
+    // Not covered by anything. Sensors are off then, but they stay: they are not made anew with every app
+    property bool shown: true
     property var minuteNow
     property bool wantSteps
     property bool stepsInAmbient
@@ -69,6 +71,7 @@ Item {
         active: root.live && root.wantSteps
         source: "WffSteps.qml"
         onLoaded: {
+            item.shown = Qt.binding(function() { return root.shown })
             item.inAmbient = Qt.binding(function() { return root.stepsInAmbient })
             item.ambient = Qt.binding(function() { return root.ambient })
             item.minuteNow = Qt.binding(function() { return root.minuteNow })
@@ -79,6 +82,7 @@ Item {
         active: root.live && root.wantHeartRate
         source: "WffHeartRate.qml"
         onLoaded: {
+            item.shown = Qt.binding(function() { return root.shown })
             item.ambient = Qt.binding(function() { return root.ambient })
             item.minuteNow = Qt.binding(function() { return root.minuteNow })
         }
