@@ -31,7 +31,7 @@ def render(xml, states, defaults=None, allow=(), **attributes):
                               capture_output=True, text=True, timeout=300)
         # xvfb-run puts both into one
         log = done.stdout + done.stderr
-        said = [line for line in log.splitlines() if line.strip() and not line.startswith("qml: area")]
+        said = [line for line in log.splitlines() if line.strip() and not line.startswith(("qml: area", "gles:"))]
         pictures = [Image.open(f"{t}/out/{i}.png").convert("RGB") for i in range(len(states))]
         for p in pictures:
             p.load()

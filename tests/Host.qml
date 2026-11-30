@@ -64,7 +64,19 @@ Window {
 
     Timer {
         id: wait
+        property int rounds: 0
         interval: 250
+        onTriggered: {
+            // The face may still be looking at its shaders
+            if (face.item.settled === false && !window.current.ambient && !window.current.settings && rounds++ < 40)
+                return restart()
+            rounds = 0
+            last.restart()
+        }
+    }
+    Timer {
+        id: last
+        interval: 100
         onTriggered: frame.grabToImage(function(result) {
             result.saveToFile(window.output + "/" + window.current.name + ".png")
             window.next()
