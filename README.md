@@ -66,7 +66,8 @@ With a display offload the ambient mode is the one of the offload, not that of t
 
 The elements become QML items, expressions become bindings, and a binding depends only on what it names: what
 does not name seconds is not evaluated every second. Arcs are drawn by a shader, so a moving end changes one
-number and no geometry. Fonts are reduced to the characters they need and renamed. Sensors run only for a face
+number and no geometry; a face draws them as shapes until it has seen the shader work, and goes on with
+that where it does not. Fonts are reduced to the characters they need and renamed. Sensors run only for a face
 that shows them, the heart rate once in ten minutes.
 
 [`coverage.py`](src/wff2asteroid/coverage.py) says what becomes of each element, and

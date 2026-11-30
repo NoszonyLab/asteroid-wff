@@ -405,8 +405,9 @@ class Emitter:
             if "alpha" in animations:
                 lines.append(f"Behavior on opacity {{ {animations['alpha']} }}")
         if a["tintColor"] and layer != "own":
+            self.approximate(node, "tintColor of what is not a picture: where shaders do not work, and in previews, as if it were grey")
             lines.append("layer.enabled: true")
-            lines.append(f"layer.effect: Face.WffTint {{ tint: {a['tintColor']} }}")
+            lines.append(f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['tintColor']} }}")
         content = body(a)
         return block("Item", lines, content)
 
@@ -617,7 +618,7 @@ class Emitter:
                 lines += [f"sourceSize: Qt.size({a['width']}, {a['height']})"]
             lines.append("smooth: true")
             if tint and not constant:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
+                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {tint} }}"]
             return block("Image", lines)
         return self.item(node, scope, body, layer="own")
 
@@ -779,7 +780,7 @@ class Emitter:
             lines += [f"c{i}: {c}" for i, c in enumerate(colors)]
             at = positions + ["1"] * (8 - len(positions))
             lines += [f"at0: Qt.vector4d({', '.join(at[:4])})", f"at1: Qt.vector4d({', '.join(at[4:])})"]
-        return block("Face.WffArc", lines)
+        return block("Face.WffArc", ["shaders: root.shaders", "pixel: root.pixel"] + lines)
 
     @staticmethod
     def beyond(start, end):
@@ -1109,7 +1110,7 @@ class Emitter:
         lines = [f"source: {q(self.name + '/' + file)}", f"width: {a['width']}", f"height: {a['height']}",
                  "y: parent.ascent - height"]
         if not constant:
-            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {a['color']} }}"]
+            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['color']} }}"]
         return block("Image", lines)
 
     def circular(self, text, scope):
@@ -1170,7 +1171,7 @@ class Emitter:
         if spacing:
             lines.append(f"letterSpacing: {num(spacing)}")
         if not constant:
-            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {a['color']} }}"]
+            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['color']} }}"]
         return block("Face.WffBitmapText", lines)
 
     def glyphs(self, family, tint):
@@ -1281,7 +1282,7 @@ class Emitter:
             file, _, _ = self.image(resource, node, json.loads(tint) if constant else None)
             lines = ["anchors.fill: parent", f"source: {q(self.name + '/' + file)}", "smooth: true", "antialiasing: true"]
             if tint and not constant:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
+                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {tint} }}"]
             return block("Image", lines)
         return self.item(node, scope, body, layer="own", turn=angle)
 
@@ -1540,6 +1541,10 @@ class Emitter:
                 table = ", ".join(f"{q(o)}: {json.dumps(v)}" for o, v in c["colors"].items())
                 body.append(f"readonly property var colors_{name}: ({{ {table} }})[option_{name}]")
         body += self.reference_lines
+        shaders = "Face.WffArc" in text or "Face.WffTint" in text
+        if shaders:
+            body += ["readonly property alias shaders: shaderCheck.passed", "readonly property alias settled: shaderCheck.done",
+                     "readonly property real pixel: 1 / Math.max(0.01, stage.scale)"]
         for font in self.bitmap_fonts.values():
             for name, table in font["used"].items():
                 body.append(f"readonly property var {name}: ({json.dumps(table, ensure_ascii=False)})")
@@ -1579,8 +1584,11 @@ class Emitter:
             + (["stepGoal: stepGoal.value"] if stepping else []))
         for name, (font, _) in self.fonts.items():
             body += block("FontLoader", [f"id: {font}", f"source: {q(f'{self.name}/fonts/{self.ident('font', name)}.ttf')}"])
-        stage = [f"width: {self.width}", f"height: {self.height}", "anchors.centerIn: parent",
+        stage = ["id: stage", f"width: {self.width}", f"height: {self.height}", "anchors.centerIn: parent",
                  f"scale: Math.min(root.width / {self.width}, root.height / {self.height})"]
+        if shaders:
+            # Behind the background
+            body += [""] + block("Face.WffShaderCheck", ["id: shaderCheck", "active: root.live && root.visible && !root.ambient"])
         body += [""] + block("Rectangle", ["anchors.fill: parent", f"color: {background}"])
         body += block("Item", stage, "", content)
         return out + block("Item", body)

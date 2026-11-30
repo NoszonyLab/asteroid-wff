@@ -160,3 +160,47 @@ function translate(strings, name, language) {
     var parts = language.split("_")
     return found[parts.join("_")] || found[parts[0]] || found[""]
 }
+
+// The outline of a stroked arc as an SVG path. Angles in degrees, clockwise from the top.
+function arcOutline(cx, cy, r, half, start, sweep, cap, on, off, phase) {
+    var inner = Math.max(0, r - half), outer = r + half
+
+    function point(radius, angle) {
+        var a = angle * Math.PI / 180
+        return (cx + radius * Math.sin(a)).toFixed(3) + " " + (cy - radius * Math.cos(a)).toFixed(3)
+    }
+    function arc(radius, angle, large, clockwise) {
+        return "A" + radius + " " + radius + " 0 " + (large ? 1 : 0) + " " + (clockwise ? 1 : 0) + " " + point(radius, angle)
+    }
+    function ring() {
+        return "M" + point(outer, 0) + arc(outer, 180, false, true) + arc(outer, 360, false, true) + "Z"
+                + (inner > 0 ? "M" + point(inner, 0) + arc(inner, 180, false, false) + arc(inner, 0, false, false) + "Z" : "")
+    }
+    function piece(from, length) {
+        // As long as the circle with its caps: no gap is left
+        if (cap > 0.5 && length + 2 * half / r * 180 / Math.PI >= 360 && cap !== 1 || length > 359.99)
+            return ring()
+        if (cap > 1.5) {
+            from -= half / r * 180 / Math.PI
+            length += 2 * half / r * 180 / Math.PI
+        }
+        var end = from + length, large = length > 180
+        return "M" + point(outer, from) + arc(outer, end, large, true)
+                + (cap === 1 ? "A" + half + " " + half + " 0 0 1 " : "L") + point(inner, end) + arc(inner, from, large, false)
+                + (cap === 1 ? "A" + half + " " + half + " 0 0 1 " + point(outer, from) : "") + "Z"
+    }
+
+    if (!(r > 0 && half > 0 && sweep > 0))
+        return ""
+    if (off > 0 && on + off > 0.5) {
+        var path = "", total = sweep * Math.PI / 180 * r, unit = 180 / Math.PI / r
+        var period = on + off
+        for (var s = -((phase % period + period) % period), n = 0; s < total && n < 1000; s += on + off, n++) {
+            var a = Math.max(0, s), b = Math.min(total, s + on)
+            if (b > a || (b === a && cap > 0))
+                path += piece(start + a * unit, (b - a) * unit)
+        }
+        return path
+    }
+    return piece(start, sweep)
+}
