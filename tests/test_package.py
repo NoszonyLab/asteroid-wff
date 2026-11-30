@@ -79,8 +79,8 @@ class Directory(unittest.TestCase):
 
 class Ipk(unittest.TestCase):
     def test_members(self):
-        data = package.ipk("test", tree(), "1.2", "Test", "MIT")
-        self.assertEqual(data, package.ipk("test", tree(), "1.2", "Test", "MIT"))
+        data = package.ipk("test", tree(), "1.2", "Test", "MIT", 1800000000)
+        self.assertEqual(data, package.ipk("test", tree(), "1.2", "Test", "MIT", 1800000000))
         with tempfile.TemporaryDirectory() as t:
             file = pathlib.Path(t) / "x.ipk"
             file.write_bytes(data)
@@ -93,7 +93,7 @@ class Ipk(unittest.TestCase):
             with tarfile.open(f"{t}/data.tar.gz") as tar:
                 members = tar.getmembers()
             self.assertIn("./usr/share/asteroid-launcher/watchfaces/test.qml", [m.name for m in members])
-            self.assertTrue(all(m.uid == 0 and m.mode in (0o644, 0o755) for m in members))
+            self.assertTrue(all(m.uid == 0 and m.mode in (0o644, 0o755) and m.mtime == 1800000000 for m in members))
 
     def test_slug(self):
         self.assertEqual(package.slug("Modular 24h"), "modular-24h")

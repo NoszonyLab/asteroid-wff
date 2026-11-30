@@ -2,10 +2,12 @@
 """The directory and the ipk of a converted face."""
 import gzip
 import io
+import os
 import pathlib
 import re
 import shutil
 import tarfile
+import time
 
 PIECES = pathlib.Path(__file__).parent / "qml"
 SYSTEM = "usr/share/asteroid-launcher"
@@ -48,7 +50,12 @@ def write(directory, name, tree):
     return root
 
 
-def _tar(entries):
+def now():
+    """The QML cache of Qt and the previews of the launcher go by the time of a file: each conversion has its own"""
+    return int(os.environ.get("SOURCE_DATE_EPOCH") or time.time())
+
+
+def _tar(entries, when):
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as tar:
         directories = set()
@@ -59,11 +66,11 @@ def _tar(entries):
                 if directory not in directories:
                     directories.add(directory)
                     info = tarfile.TarInfo(directory + "/")
-                    info.type, info.mode = tarfile.DIRTYPE, 0o755
+                    info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, when
                     info.uname = info.gname = "root"
                     tar.addfile(info)
             info = tarfile.TarInfo("./" + path)
-            info.size, info.mode = len(data), 0o644
+            info.size, info.mode, info.mtime = len(data), 0o644, when
             info.uname = info.gname = "root"
             tar.addfile(info, io.BytesIO(data))
     return gzip.compress(raw.getvalue(), mtime=0)
@@ -83,14 +90,15 @@ def field(text):
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:200]
 
 
-def ipk(name, tree, version, label, licence):
+def ipk(name, tree, version, label, licence, when=None):
+    when = now() if when is None else when
     control = "\n".join([
         f"Package: asteroid-watchface-{name}", f"Version: {field(version)}", f"Description: Watch face {field(label)}", "Section: x11",
         "Priority: optional", "Maintainer: wff2asteroid", f"License: {field(licence)}", "Architecture: all", "OE: wff2asteroid",
         f"Installed-Size: {sum(map(len, tree.values()))}", ""])
     entries = [(f"{SYSTEM}/{path}", data) for path, data in sorted(tree.items())]
-    return _ar([("debian-binary", b"2.0\n"), ("control.tar.gz", _tar([("control", control.encode())])),
-                ("data.tar.gz", _tar(entries))])
+    return _ar([("debian-binary", b"2.0\n"), ("control.tar.gz", _tar([("control", control.encode())], when)),
+                ("data.tar.gz", _tar(entries, when))])
 
 
 def ipk_name(name, version):
