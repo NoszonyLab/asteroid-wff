@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wff2asteroid"
+version = "0.1.0"
+description = "Converts watch faces of the Watch Face Format to AsteroidOS"
+readme = "README.md"
+license = "GPL-3.0-or-later AND BSD-3-Clause"
+license-files = ["COPYING", "LICENSE.md", "src/wff2asteroid/qml/LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["fonttools>=4.40", "pillow>=10"]
+
+[project.scripts]
+wff2asteroid = "wff2asteroid.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wff2asteroid = ["names.json", "qml/*"]
