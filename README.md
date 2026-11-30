@@ -7,6 +7,7 @@ to ordinary QML watch faces of [AsteroidOS](https://asteroidos.org).
 
 - from a source project or an APK, on the computer; there is no engine on the watch
 - time, weather, complications, conditions, bitmap fonts, gradients, masks, ambient mode
+- over the wallpaper, or with the background of the face
 - the options of the face and the sources of its complications in the settings of the watch
 - everything that cannot be converted is named, and stops the conversion
 - a directory or a package
@@ -31,6 +32,7 @@ It prints what it had to approximate or refuse, with the lines of `watchface.xml
 |---|---|
 | `--name NAME` | file name of the face |
 | `--set ID=VALUE` | default of a configuration, or of a complication slot: `--set slot0=battery` |
+| `--background wallpaper\|own` | default of the background |
 | `--allow-missing` | go on without what is refused |
 | `--font-rights` | take fonts along that do not say they may be passed on |
 | `--preview IMAGE` | another preview than the face's own |
@@ -65,10 +67,12 @@ With a display offload the ambient mode is the one of the offload, not that of t
 ## How it works
 
 The elements become QML items, expressions become bindings, and a binding depends only on what it names: what
-does not name seconds is not evaluated every second. Arcs are drawn by a shader, so a moving end changes one
-number and no geometry; a face draws them as shapes until it has seen the shader work, and goes on with
-that where it does not. Fonts are reduced to the characters they need and renamed. Sensors run only for a face
+does not name seconds is not evaluated every second. Arcs are
+shapes, without shaders of their own. Fonts are reduced to the characters they need and renamed. Sensors run only for a face
 that shows them, the heart rate once in ten minutes.
+
+A plain background of a face gives way to the wallpaper, a picture or a gradient stays, and so does one that the
+face hides things with. Ambient mode always has that of the face. The page of the face in the settings has both.
 
 [`coverage.py`](src/wff2asteroid/coverage.py) says what becomes of each element, and
 [`sources.py`](src/wff2asteroid/sources.py) of each data source. A test compares both with the names in the
@@ -81,7 +85,7 @@ podman build -t wff-tests tests
 podman run --rm -v "$PWD":/w:z -w /w wff-tests tests/run.sh
 ```
 
-`tools/shaders.sh` compiles the shaders, `tools/gen-names.py` reads the specification again.
+`tools/gen-names.py` reads the specification again.
 
 ## License
 

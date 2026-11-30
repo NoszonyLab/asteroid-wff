@@ -2,7 +2,7 @@
 """Previews in the sizes the settings and the phone look for."""
 import io
 
-from PIL import Image, ImageDraw, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageDraw, UnidentifiedImageError
 
 from .report import ConversionError
 
@@ -18,7 +18,7 @@ def sizes(name, data):
         raise ConversionError(f"preview: {e}") from None
     mask = Image.new("L", (picture.width * 2, picture.height * 2))
     ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=255)
-    picture.putalpha(mask.resize(picture.size, Image.LANCZOS))
+    picture.putalpha(ImageChops.multiply(picture.getchannel("A"), mask.resize(picture.size, Image.LANCZOS)))
     # No large one: the settings would leave it behind when they remove the face
     return {f"{size}/{name}.webp": webp(picture.resize((size, size), Image.LANCZOS)) for size in SIZES}
 

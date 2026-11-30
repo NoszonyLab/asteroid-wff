@@ -28,7 +28,7 @@ def layout(name, files, previews):
     for path, data in files.items():
         out[f"watchfaces/{path}" if path == f"{name}.qml" else f"watchfaces/{name}/{path}"] = data
     for piece in sorted(PIECES.iterdir()):
-        if piece.suffix == ".frag" or not piece.is_file():
+        if not piece.is_file():
             continue
         out[f"watchfaces/{name}/{piece.name}"] = piece.read_bytes()
     for path, data in previews.items():

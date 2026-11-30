@@ -129,8 +129,8 @@ APPROXIMATED = {
     "SECOND_MILLISECOND": "drawn 15 times a second while the display is on, which costs power",
     "AMPM_STRING_SHORT": "as long as AMPM_STRING",
     "WEEK_IN_YEAR": "the ISO week",
-    "STEP_COUNT": "counted while a face with steps is shown, from the last reading before midnight",
-    "STEP_PERCENT": "counted while a face with steps is shown, from the last reading before midnight",
+    "STEP_COUNT": "counted while a face with steps is shown, from midnight or the last reading before it",
+    "STEP_PERCENT": "counted while a face with steps is shown, from midnight or the last reading before it",
     "HEART_RATE": "one reading in ten minutes, only while the display is on",
     "HEART_RATE_Z": "one reading in ten minutes, only while the display is on",
     "WEATHER.IS_DAY": "day is from 6 to 18 o'clock",
@@ -171,6 +171,11 @@ COMPLICATION = {
     "RANGED_VALUE_VALUE": "value", "RANGED_VALUE_MIN": "minimum", "RANGED_VALUE_MAX": "maximum",
     "GOAL_PROGRESS_VALUE": "value", "GOAL_PROGRESS_TARGET_VALUE": "maximum",
 }
+
+
+# Sources of short numbers
+NUMBERS = {n for n, (_, kind, _) in CLOCK.items() if kind == "int" or n.endswith("_Z")} | {
+    n for n in WATCH if not n.endswith(("_NAME", "LAST_UPDATED"))}
 
 
 def canonical(name):

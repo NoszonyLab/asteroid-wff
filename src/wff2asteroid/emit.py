@@ -7,7 +7,7 @@ import re
 
 from PIL import Image, ImageChops, ImageEnhance, UnidentifiedImageError
 
-from . import coverage, expr, fonts, sources
+from . import coverage, expr, fonts, ground, sources
 from .report import ConversionError, Report
 from .tree import MOST, parse, to_float
 
@@ -81,11 +81,15 @@ class Scope:
 
 
 class Emitter:
-    def __init__(self, face, name, report=None, defaults=None, font_rights=False):
+    def __init__(self, face, name, report=None, defaults=None, font_rights=False, background=None):
         self.face = face
         self.name = name
         self.report = report or Report()
         self.font_rights = font_rights
+        self.background = background
+        self.ground = None          # (r, g, b) of what the face is drawn on, if that is constant
+        self.lonely = set()         # ids of pictures with nothing but the ground below them
+        self.without_ground = {}
         self.defaults = dict(defaults or {})
         self.unused_defaults = set(self.defaults)
         self.files = {}             # path below <name>/: bytes
@@ -405,9 +409,9 @@ class Emitter:
             if "alpha" in animations:
                 lines.append(f"Behavior on opacity {{ {animations['alpha']} }}")
         if a["tintColor"] and layer != "own":
-            self.approximate(node, "tintColor of what is not a picture: where shaders do not work, and in previews, as if it were grey")
+            self.approximate(node, "tintColor of what is not a picture: as if that were grey")
             lines.append("layer.enabled: true")
-            lines.append(f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['tintColor']} }}")
+            lines.append(f"layer.effect: Face.WffTint {{ tint: {a['tintColor']} }}")
         content = body(a)
         return block("Item", lines, content)
 
@@ -536,10 +540,42 @@ class Emitter:
 
     # --- Pictures -------------------------------------------------------------------
 
-    def image(self, resource, node, tint=None, filters=None):
+    def option_tints(self, js):
+        """(property of the option, {option: colour}) of a colour of a configuration, None for another"""
+        match = re.fullmatch(r"root\.colors_(\w+)\[(\d+)\]", js)
+        for c in self.configurations.values():
+            if match and self.ident("cfg", c["id"]) == match[1]:
+                return f"root.option_{match[1]}", {o: v[int(match[2])] for o, v in c["colors"].items()}
+        return None
+
+    def tinted_source(self, resource, node, tint, filters=None):
+        """JavaScript of the file of a picture with a colour that changes, and whether the colour is in it"""
+        tints = self.option_tints(tint)
+        if tints:
+            files = ", ".join(f"{q(o)}: {q(self.name + '/' + self.image(resource, node, color, filters)[0])}" for o, color in tints[1].items())
+            return f"({{ {files} }})[{tints[0]}]", True
+        self.grey_only(resource, node)
+        return q(self.name + "/" + self.image(resource, node, None, filters)[0]), False
+
+    def grey_only(self, resource, node):
+        found = self.face.images.get(resource.split("/")[-1])
+        try:
+            small = Image.open(io.BytesIO(found[1])).convert("RGBA").resize((32, 32)).tobytes() if found else b""
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+            return
+        if any(small[i + 3] > 32 and max(small[i:i + 3]) - min(small[i:i + 3]) > 24 for i in range(0, len(small), 4)):
+            self.approximate(node, f"picture {resource}: a tint that changes colours it as if it were grey")
+
+    def clear_image(self, resource, node, tint=None):
+        """The file of a picture without the ground in it, if it has any and lies on nothing else"""
+        if id(node) not in self.lonely or not self.ground or tint and self.ground != (0, 0, 0):
+            return None
+        return self.image(resource, node, tint, None, True)
+
+    def image(self, resource, node, tint=None, filters=None, clear=False):
         """(file, width, height) of a resource, with a constant tint drawn into it"""
         name = resource.split("/")[-1]
-        key = (name, tint, filters)
+        key = (name, tint, filters, clear)
         if key in self.images:
             return self.images[key]
         found = self.face.images.get(name)
@@ -557,7 +593,13 @@ class Emitter:
             picture.load()
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
             raise ConversionError(f"picture {name}: {e}") from None
-        if tint or filters:
+        if clear:
+            picture = self.cleared(name, picture)
+            if picture is None:
+                self.images[key] = None
+                return None
+            self.approximate(node, f"picture {name}: over the wallpaper, what has the colour of the background in it is transparent")
+        if tint or filters or clear:
             picture = picture.convert("RGBA")
             if filters:
                 picture = self.filtered(picture, *filters)
@@ -571,10 +613,15 @@ class Emitter:
             extension, data = ".png", out.getvalue()
         same = next((f for f, content in self.files.items() if content == data and f.startswith("img/")), None)
         # Two pictures never share a file, whatever their names
-        file = same or f"img/{self.ident('image', name, tint, filters).lower()}{extension}"
+        file = same or f"img/{self.ident('image', name, tint, filters, clear).lower()}{extension}"
         self.files[file] = data
         self.images[key] = (file, *picture.size)
         return self.images[key]
+
+    def cleared(self, name, picture):
+        if (name, self.ground) not in self.without_ground:
+            self.without_ground[name, self.ground] = ground.without(picture, self.ground)
+        return self.without_ground[name, self.ground]
 
     @staticmethod
     def filtered(picture, hue, saturate, brightness):
@@ -613,12 +660,19 @@ class Emitter:
                 return block("Face.WffIcon", ["anchors.fill: parent", f"name: {source}"] + ([f"color: {tint}"] if tint else []))
             constant = bool(re.fullmatch(r'"#[0-9A-Fa-f]+"', tint))
             file, w, h = self.image(resource, image, json.loads(tint) if constant else None, filters)
-            lines = ["anchors.fill: parent", f"source: {q(self.name + '/' + file)}"]
+            shown = q(self.name + "/" + file)
+            done = False
+            if tint and not constant:
+                shown, done = self.tinted_source(resource, image, tint, filters)
+            clear = None if filters or tint and not constant else self.clear_image(resource, image, json.loads(tint) if constant else None)
+            if clear:
+                shown = f"root.overWallpaper ? {q(self.name + '/' + clear[0])} : {shown}"
+            lines = ["anchors.fill: parent", f"source: {shown}"]
             if NUMBER.match(a["width"]) and float(a["width"]) < w:
                 lines += [f"sourceSize: Qt.size({a['width']}, {a['height']})"]
             lines.append("smooth: true")
-            if tint and not constant:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {tint} }}"]
+            if tint and not constant and not done:
+                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
             return block("Image", lines)
         return self.item(node, scope, body, layer="own")
 
@@ -729,7 +783,7 @@ class Emitter:
         gradient = paint["gradient"]
         sweep = gradient is None or gradient[0] == "SweepGradient"
         round_shape = tag in ("Arc", "Ellipse") and self.same(g["width"], g["height"])
-        if round_shape and sweep and len(paint["dash"]) in (0, 2) and (gradient is None or 2 <= len(gradient[2]) <= 8):
+        if round_shape and sweep and len(paint["dash"]) in (0, 2) and (gradient is None or len(gradient[2]) >= 2):
             if tag == "Ellipse":
                 r = self.times(g["width"], "0.5")
                 g = {"centerX": f"{g['x']} + {r}", "centerY": f"{g['y']} + {r}", "width": g["width"], "startAngle": "0",
@@ -776,11 +830,9 @@ class Emitter:
             _, where, colors, positions = paint["gradient"]
             if not (self.same(where["centerX"], g["centerX"]) and self.same(where["centerY"], g["centerY"])):
                 self.approximate(paint["node"], "a SweepGradient around another centre than its arc's is drawn around the arc's")
-            lines += [f"stops: {len(colors)}", f"gradientStartAngle: {where['startAngle']}", f"gradientEndAngle: {where['endAngle']}"]
-            lines += [f"c{i}: {c}" for i, c in enumerate(colors)]
-            at = positions + ["1"] * (8 - len(positions))
-            lines += [f"at0: Qt.vector4d({', '.join(at[:4])})", f"at1: Qt.vector4d({', '.join(at[4:])})"]
-        return block("Face.WffArc", ["shaders: root.shaders", "pixel: root.pixel"] + lines)
+            lines += block("gradient: ConicalGradient", self.conical(where, colors, positions, (
+                [num(cx - x0), num(cy - y0)] if known else [g["centerX"], g["centerY"]])))
+        return block("Face.WffArc", lines)
 
     @staticmethod
     def beyond(start, end):
@@ -856,6 +908,25 @@ class Emitter:
             lines.append(f"PathRectangle {{ x: {g['x']}; y: {g['y']}; width: {g['width']}; height: {g['height']}{radius} }}")
         return block("Shape", ["anchors.fill: parent", "preferredRendererType: Shape.CurveRenderer"], block("ShapePath", lines))
 
+    def conical(self, where, colors, positions, center):
+        """Lines of a ConicalGradient. Qt counts counter-clockwise from the right and takes a whole turn: what is not the
+        gradient has its last colour."""
+        start, end = where["startAngle"], where["endAngle"]
+        constant = NUMBER.match(start) and NUMBER.match(end)
+        part = min(1, max(0.001, (float(end) - float(start)) / 360)) if constant else f"Math.max(0.001, {paren(end)} - {paren(start)}) / 360"
+
+        def at(i):
+            # Two stops at one place would be one: a little apart, in their order
+            apart = i * 0.0002
+            if constant:
+                return num(min(1, max(0, 1 - part * float(positions[i]) - apart)))
+            return f"Math.max(0, Math.min(1, 1 - {part} * {positions[i]} - {num(apart)}))"
+        lines = [f"centerX: {center[0]}", f"centerY: {center[1]}", f"angle: {num(90 - float(start)) if constant else f'90 - {paren(start)}'}",
+                 f"GradientStop {{ position: 0; color: {colors[-1]} }}"]
+        for i in reversed(range(len(colors))):
+            lines.append(f"GradientStop {{ position: {at(i)}; color: {colors[i]} }}")
+        return lines
+
     def gradient(self, gradient):
         tag, g, colors, positions = gradient
         if tag == "LinearGradient":
@@ -864,13 +935,8 @@ class Emitter:
             head = (f"RadialGradient {{ centerX: {g['centerX']}; centerY: {g['centerY']}; centerRadius: {g['radius']}; "
                     f"focalX: centerX; focalY: centerY")
         else:
-            # Qt counts counter-clockwise from the right and takes a whole turn
-            start, end = float_or(g["startAngle"], 0), float_or(g["endAngle"], 360)
-            head = f"ConicalGradient {{ centerX: {g['centerX']}; centerY: {g['centerY']}; angle: {num(90 - start)}"
-            positions = [num(1 - float(p) * (end - start) / 360) for p in reversed(positions)]
-            colors = list(reversed(colors))
-            if end - start < 360:
-                positions, colors = ["0"] + positions, colors[:1] + colors
+            return f"ConicalGradient {{ {'; '.join(self.conical(g, colors, positions, (g['centerX'], g['centerY']))[:3])}; " + " ".join(
+                self.conical(g, colors, positions, (g["centerX"], g["centerY"]))[3:]) + " }"
         stops = " ".join(f"GradientStop {{ position: {p}; color: {c} }}" for p, c in zip(positions, colors))
         return f"{head}; {stops} }}"
 
@@ -1110,7 +1176,7 @@ class Emitter:
         lines = [f"source: {q(self.name + '/' + file)}", f"width: {a['width']}", f"height: {a['height']}",
                  "y: parent.ascent - height"]
         if not constant:
-            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['color']} }}"]
+            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {a['color']} }}"]
         return block("Image", lines)
 
     def circular(self, text, scope):
@@ -1164,26 +1230,46 @@ class Emitter:
             js = " + ".join(paren(j) for j, _, _ in pieces) or q("")
         constant = re.fullmatch(r'"#[0-9A-Fa-f]+"', a["color"])
         white = a["color"].upper() in ('"#FFFFFF"', '"#FFFFFFFF"')
-        glyphs = self.glyphs(family, json.loads(a["color"]) if constant and not white else None)
-        lines = ["anchors.fill: parent", f"text: {js}", f"glyphs: root.{glyphs}", f"path: root.images", f"size: {a['size']}",
+        glyph_tint = json.loads(a["color"]) if constant and not white else None
+        glyphs = f"root.{self.glyphs(family, glyph_tint)}"
+        clear = self.glyphs(family, glyph_tint, font) if constant and id(font) in self.lonely else None
+        if clear:
+            glyphs = f"root.overWallpaper ? root.{clear} : {glyphs}"
+        lines = ["anchors.fill: parent", f"text: {js}", f"glyphs: {glyphs}", f"path: root.images", f"size: {a['size']}",
                  f"align: {align}", f"verticalAlign: {vertical}"]
         spacing = font.number("letterSpacing", 0)
         if spacing:
             lines.append(f"letterSpacing: {num(spacing)}")
         if not constant:
-            lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {a['color']} }}"]
+            tints = self.option_tints(a["color"])
+            if tints:
+                tables = ", ".join(f"{q(o)}: root.{self.glyphs(family, color)}" for o, color in tints[1].items())
+                lines = [f"glyphs: ({{ {tables} }})[{tints[0]}]" if line.startswith("glyphs:") else line for line in lines]
+            else:
+                for c in self.bitmap_fonts[family]["node"].all("Character", "Word"):
+                    self.grey_only(c.need("resource"), c)
+                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {a['color']} }}"]
         return block("Face.WffBitmapText", lines)
 
-    def glyphs(self, family, tint):
+    def glyphs(self, family, tint, clear_for=None):
+        """Name of the table of a bitmap font. With clear_for, of its pictures without the ground, or None if that changes none."""
         font = self.bitmap_fonts[family]
-        name = f"glyphs_{self.ident('glyphs', family, tint)}"
+        clear = clear_for is not None
+        if clear and (not self.ground or tint and self.ground != (0, 0, 0)):
+            return None
+        name = f"glyphs_{self.ident('glyphs', family, tint, clear)}"
         if name not in font["used"]:
             table = {}
+            changed = False
             for c in font["node"].all("Character", "Word"):
                 c.visit()
-                file, _, _ = self.image(c.need("resource"), c, tint)
+                found = self.image(c.need("resource"), c, tint, None, True) if clear else None
+                changed = changed or bool(found)
+                file, _, _ = found or self.image(c.need("resource"), c, tint)
                 table[c.need("name")] = [file[4:], c.number("width"), c.number("height"), c.number("marginLeft", 0),
                                          c.number("marginTop", 0), c.number("marginRight", 0), c.number("marginBottom", 0)]
+            if clear and not changed:
+                return None
             font["used"][name] = table
         return name
 
@@ -1280,9 +1366,12 @@ class Emitter:
             tint = a["tintColor"]
             constant = bool(re.fullmatch(r'"#[0-9A-Fa-f]+"', tint))
             file, _, _ = self.image(resource, node, json.loads(tint) if constant else None)
-            lines = ["anchors.fill: parent", f"source: {q(self.name + '/' + file)}", "smooth: true", "antialiasing: true"]
+            shown, done = q(self.name + "/" + file), False
             if tint and not constant:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ shaders: root.shaders; tint: {tint} }}"]
+                shown, done = self.tinted_source(resource, node, tint)
+            lines = ["anchors.fill: parent", f"source: {shown}", "smooth: true", "antialiasing: true"]
+            if tint and not constant and not done:
+                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
             return block("Image", lines)
         return self.item(node, scope, body, layer="own", turn=angle)
 
@@ -1468,7 +1557,7 @@ class Emitter:
             raise ConversionError("watchface.xml has no Scene")
         scene.visit()
         a = self.attributes(scene, Scope(), {"backgroundColor": "#FF000000"})
-        content = self.children(scene, Scope())
+        content = self.on_ground(scene, a["backgroundColor"])
         for t in scene.all("Transform", "Variant", "Reference"):
             if not t.visited:
                 t.dismiss()
@@ -1484,6 +1573,50 @@ class Emitter:
         self.write_fonts()
         self.files[f"{self.name}.qml"] = "\n".join(self.document(a["backgroundColor"], content, scene)).encode() + b"\n"
         return self.files
+
+    def on_ground(self, scene, color):
+        """The content of the scene. What of it is only its background can give way to the wallpaper."""
+        constant = re.fullmatch(r'"(#[0-9A-Fa-f]+)"', color)
+        self.ground = ground.rgb(constant[1]) if constant else None
+        # What may be painted over in, also if it is a colour of a configuration
+        paint = self.ground or scene.attributes.get("backgroundColor", "").strip()
+        nodes = [c for c in scene.children if c.tag in DRAWN]
+        below, default = [], "wallpaper"
+        masked = any(n.attributes.get("renderMode", "SOURCE") != "SOURCE" for n in nodes)
+        if masked:
+            self.approximate(scene, "masks of the scene: the face keeps its own background by default")
+            default = "own"
+        while nodes and not masked:
+            kind = ground.kind(nodes[0], self.width, self.height, self.face.images)
+            if not kind:
+                break
+            below.append(nodes.pop(0))
+            # What hides something does so in the colour that is seen
+            shape = next((c for c in below[-1].children if c.tag in ground.SHAPES), None)
+            paint = shape.first("Fill").attributes.get("color", "").strip() if kind == "plain" else None
+            self.ground = paint = (ground.rgb(paint) or paint) if paint else None
+            if isinstance(self.ground, str):
+                self.ground = None
+            if kind == "picture":
+                default = "own"
+        for n in nodes:
+            for shape in (ground.hiding(n, paint, self.width * self.height, self.face.images) if paint else ()):
+                self.approximate(shape, f"{shape.tag} in the colour of the background hides what is below it: not over the wallpaper, "
+                                        "so the face keeps its own background by default")
+                default = "own"
+        inner = nodes[0] if nodes else None
+        while inner is not None and inner.tag in ("Group", "ListConfiguration", "BooleanConfiguration", "Condition", "ListOption",
+                                                  "BooleanOption", "Compare", "Default") and not ground.never_bright(inner):
+            inner = next((c for c in inner.children if c.tag in DRAWN + ("ListOption", "BooleanOption", "Compare", "Default")), None)
+        if inner is not None and ground.kind(inner, self.width, self.height, self.face.images):
+            self.approximate(inner, f"a background inside of a {nodes[0].tag} is always shown, the wallpaper never")
+            default = "own"
+        self.lonely = ground.lonely(nodes, self.face.strings, {n: f["node"] for n, f in self.bitmap_fonts.items()})
+        self.background = self.background or default
+        out = []
+        if below:
+            out = block("Item", ["anchors.fill: parent", "visible: root.ownBackground || root.ambient"], self.drawn(below, Scope()))
+        return out + self.drawn(nodes, Scope())
 
     def collect_references(self, node, slot):
         if node.tag == "ComplicationSlot":
@@ -1523,13 +1656,15 @@ class Emitter:
         imports = ["import QtQuick", "import QtQuick.Effects", "import QtQuick.Shapes", "import Nemo.Configuration"]
         imports = [i for i in imports if "Effects" not in i or self.effects]
         text = "\n".join(content)
-        imports = [i for i in imports if "Shapes" not in i or "ShapePath" in text]
+        imports = [i for i in imports if "Shapes" not in i or "ShapePath" in text or "Gradient {" in text]
         out = [f"// Converted from the Watch Face Format by wff2asteroid"] + imports
         out += [f'import "{self.name}" as Face', f'import "{self.name}/wff.js" as Wff', ""]
         body = ["id: root", "", f"property bool ambient: displayAmbient",
                 "readonly property bool hour12: use12H.value === true",
                 "readonly property bool live: typeof desktop !== \"undefined\"",
                 "readonly property var locale: Qt.locale()",
+                "readonly property bool ownBackground: background.value === \"own\"",
+                "readonly property bool overWallpaper: !ownBackground && !ambient",
                 f"readonly property url images: Qt.resolvedUrl({q(self.name + '/img/')})"]
         body += self.clock_lines()
         for c in self.configurations.values():
@@ -1541,16 +1676,17 @@ class Emitter:
                 table = ", ".join(f"{q(o)}: {json.dumps(v)}" for o, v in c["colors"].items())
                 body.append(f"readonly property var colors_{name}: ({{ {table} }})[option_{name}]")
         body += self.reference_lines
-        shaders = "Face.WffArc" in text or "Face.WffTint" in text
-        if shaders:
-            body += ["readonly property alias shaders: shaderCheck.passed", "readonly property alias settled: shaderCheck.done",
-                     "readonly property real pixel: 1 / Math.max(0.01, stage.scale)"]
         for font in self.bitmap_fonts.values():
             for name, table in font["used"].items():
                 body.append(f"readonly property var {name}: ({json.dumps(table, ensure_ascii=False)})")
         if self.strings:
             table = {n: self.face.strings[n] for n in sorted(self.strings)}
             body.append(f"readonly property var strings: ({json.dumps(table, ensure_ascii=False)})")
+        values += block("ConfigurationValue", ["id: background", f"key: {q(f'{DEFAULT_PATH}/{self.name}/scene/background')}",
+                                               f"defaultValue: {q(self.background)}"])
+        labels = {"wallpaper": ("Wallpaper", "Tapeta"), "own": ("Of the face", "Tarczy")}
+        options = ", ".join(f"{{ id: {q(o)}, label: {self.label(labels[o])} }}" for o in ("wallpaper", "own"))
+        rows.append(f"{{ title: {self.label(('Background', 'Tło'))}, config: background, options: [{options}] }}")
         stepping = "steps" in self.needs or any("steps" in v["options"] for v in self.slots.values())
         if stepping:
             goals = sorted({4000, 6000, 8000, 10000, 12000, 15000, 20000} | ({self.step_goal} if self.step_goal else set()))
@@ -1576,7 +1712,7 @@ class Emitter:
             tests = [f"slot_{s}.value === {q(source)}" for s in steps]
             return " || ".join((["true"] if need in self.needs else []) + tests) or "false"
         body += [""] + block("Face.WffData", [
-            "id: watch", "live: root.live && root.visible", "ambient: root.ambient", "minuteNow: root.minuteNow",
+            "id: watch", "live: root.live", "shown: root.visible", "ambient: root.ambient", "minuteNow: root.minuteNow",
             f"wantSteps: {wants('steps', 'steps')}", f"wantHeartRate: {wants('heart-rate', 'heartRate')}",
             "stepsInAmbient: " + (" || ".join(sorted(self.ambient_steps) + [
                 f"slot_{s}.value === {q('steps')}" + (f" && ({t})" if t else "") for s, t in self.ambient_slots]) or "false"),
@@ -1584,12 +1720,9 @@ class Emitter:
             + (["stepGoal: stepGoal.value"] if stepping else []))
         for name, (font, _) in self.fonts.items():
             body += block("FontLoader", [f"id: {font}", f"source: {q(f'{self.name}/fonts/{self.ident('font', name)}.ttf')}"])
-        stage = ["id: stage", f"width: {self.width}", f"height: {self.height}", "anchors.centerIn: parent",
+        stage = [f"width: {self.width}", f"height: {self.height}", "anchors.centerIn: parent",
                  f"scale: Math.min(root.width / {self.width}, root.height / {self.height})"]
-        if shaders:
-            # Behind the background
-            body += [""] + block("Face.WffShaderCheck", ["id: shaderCheck", "active: root.live && root.visible && !root.ambient"])
-        body += [""] + block("Rectangle", ["anchors.fill: parent", f"color: {background}"])
+        body += [""] + block("Rectangle", ["anchors.fill: parent", f"color: {background}", "visible: root.ownBackground || root.ambient"])
         body += block("Item", stage, "", content)
         return out + block("Item", body)
 
