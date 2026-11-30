@@ -8,5 +8,5 @@ QtObject {
         Watch.heartSensors += active ? 1 : -1
         if (active) readingChanged()
     }
-    Component.onDestruction: if (active) Watch.heartSensors--
+    Component.onDestruction: Watch.sensorsDestroyed++
 }

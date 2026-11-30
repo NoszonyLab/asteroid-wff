@@ -11,6 +11,7 @@ QtObject {
     property int notifications: 0
     property int stepSensors: 0
     property int heartSensors: 0
+    property int sensorsDestroyed: 0
 
     function set(key, value) {
         var next = Object.assign({}, conf)

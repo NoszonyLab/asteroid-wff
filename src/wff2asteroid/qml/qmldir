@@ -1,0 +1,3 @@
+# SPDX-FileCopyrightText: 2026 Jakub Mendyka
+# SPDX-License-Identifier: BSD-3-Clause
+singleton WffSensors 1.0 WffSensors.qml

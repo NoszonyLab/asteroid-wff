@@ -1,20 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Jakub Mendyka
 // SPDX-License-Identifier: BSD-3-Clause
 import QtQuick
-import QtSensors
 import Nemo.Configuration
 import "wff.js" as Wff
 
-// Steps of today from a counter that runs since the start of the watch. The sensor is on in
-// ambient mode only for a face that shows steps there.
+// Steps of today from a counter that runs since the start of the watch. It is read in ambient mode only for a face
+// that shows steps there.
 Item {
     id: root
 
-    property bool ambient
-    property bool inAmbient
-    property bool shown: true
+    property var sensors
+    property bool counting
     property var minuteNow: new Date()
-    readonly property bool counting: shown && (!ambient || inAmbient)
     property int raw: -1
     // Of the reading: what was counted before midnight is not of the new day
     property int rawDay: -1
@@ -35,31 +32,35 @@ Item {
         storedDay.value = day
         following = true
     }
-    // The sensor goes off: from then on another face may be the one that counts
-    function leave() {
-        store()
-        raw = -1
-    }
 
-    // Later, because what is stored is what today depends on
-    onDayChanged: Qt.callLater(store)
-    onCountingChanged: if (!counting) Qt.callLater(leave)
+    Connections {
+        target: root.sensors
+        enabled: root.counting
+        function onStepsRead() {
+            root.rawDay = root.day
+            root.raw = root.sensors.steps
+        }
+    }
+    // Later, because what is stored is what today depends on. A Timer goes with the face; Qt.callLater() would call
+    // into one that is being destroyed.
+    Timer {
+        id: later
+        interval: 0
+        onTriggered: {
+            root.store()
+            // The sensor is off: from now on another face may be the one that counts
+            if (!root.counting)
+                root.raw = -1
+        }
+    }
+    onDayChanged: later.start()
+    onCountingChanged: if (!counting) later.start()
     // For a watch without an ambient mode, or one that stops all at once
-    onMinuteNowChanged: if (minuteNow.getMinutes() % 10 === 0) Qt.callLater(store)
-    onRawChanged: if (!sameDay || !following) Qt.callLater(store)
+    onMinuteNowChanged: if (minuteNow.getMinutes() % 10 === 0) later.start()
+    onRawChanged: if (!sameDay || !following) later.start()
     Component.onDestruction: store()
 
     ConfigurationValue { id: storedDay; key: "/org/asteroidos/wff2asteroid/steps/day"; defaultValue: -1 }
     ConfigurationValue { id: storedRaw; key: "/org/asteroidos/wff2asteroid/steps/counter"; defaultValue: -1 }
     ConfigurationValue { id: storedTotal; key: "/org/asteroidos/wff2asteroid/steps/total"; defaultValue: 0 }
-
-    StepCounterSensor {
-        active: root.counting
-        onReadingChanged: {
-            if (!root.counting)
-                return
-            root.rawDay = root.day
-            root.raw = reading.steps
-        }
-    }
 }

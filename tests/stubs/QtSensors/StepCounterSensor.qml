@@ -11,5 +11,5 @@ QtObject {
         Watch.stepSensors += active ? 1 : -1
         if (active) readingChanged()
     }
-    Component.onDestruction: if (active) Watch.stepSensors--
+    Component.onDestruction: Watch.sensorsDestroyed++
 }

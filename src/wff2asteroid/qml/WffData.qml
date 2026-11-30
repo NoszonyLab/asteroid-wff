@@ -23,8 +23,8 @@ Item {
 
     readonly property int batteryPercent: battery.percent
     readonly property bool batteryCharging: batteryState.value === MceBatteryState.Charging
-    readonly property int steps: stepsLoader.item ? stepsLoader.item.today : 0
-    readonly property int heartRate: heartRateLoader.item ? heartRateLoader.item.bpm : 0
+    readonly property int steps: live && wantSteps ? stepsToday.today : 0
+    readonly property int heartRate: live && wantHeartRate && sensors ? sensors.bpm : 0
     readonly property int notifications: notificationsLoader.item ? notificationsLoader.item.count : 0
 
     readonly property bool fahrenheit: useFahrenheit.value === true
@@ -65,27 +65,35 @@ Item {
     WffWeatherDay { id: day3; day: 3 }
     WffWeatherDay { id: day4; day: 4 }
 
+    // --- Sensors, which are there for longer than the face
+
+    readonly property var sensors: sensorsLoader.item ? sensorsLoader.item.sensors : null
+    readonly property string user: "face" + Math.random()
+    readonly property bool counting: live && shown && wantSteps && (!ambient || stepsInAmbient)
+    readonly property bool measuring: live && shown && wantHeartRate && !ambient
+
+    function tell() {
+        if (sensors)
+            sensors.use(user, counting, measuring)
+    }
+
+    onSensorsChanged: tell()
+    onCountingChanged: tell()
+    onMeasuringChanged: tell()
+    Component.onDestruction: if (sensors) sensors.use(user, false, false)
+
+    WffSteps {
+        id: stepsToday
+        sensors: root.sensors
+        counting: root.counting
+        minuteNow: root.minuteNow
+    }
+
     // In files of their own, because not every image and not every process has these modules
     Loader {
-        id: stepsLoader
-        active: root.live && root.wantSteps
-        source: "WffSteps.qml"
-        onLoaded: {
-            item.shown = Qt.binding(function() { return root.shown })
-            item.inAmbient = Qt.binding(function() { return root.stepsInAmbient })
-            item.ambient = Qt.binding(function() { return root.ambient })
-            item.minuteNow = Qt.binding(function() { return root.minuteNow })
-        }
-    }
-    Loader {
-        id: heartRateLoader
-        active: root.live && root.wantHeartRate
-        source: "WffHeartRate.qml"
-        onLoaded: {
-            item.shown = Qt.binding(function() { return root.shown })
-            item.ambient = Qt.binding(function() { return root.ambient })
-            item.minuteNow = Qt.binding(function() { return root.minuteNow })
-        }
+        id: sensorsLoader
+        active: root.live && (root.wantSteps || root.wantHeartRate)
+        source: "WffSensorsLink.qml"
     }
     Loader {
         id: notificationsLoader

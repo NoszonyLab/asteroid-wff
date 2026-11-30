@@ -18,7 +18,7 @@ Window {
     visible: true
     color: "#204020"
 
-    QtObject { id: desktop }
+    Item { id: desktop }
     QtObject { id: wallClock; property var time: new Date() }
     QtObject { id: use12H; property bool value: false }
     QtObject {
