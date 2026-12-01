@@ -450,5 +450,55 @@ class Everything(unittest.TestCase):
                 self.assertEqual(said, [])
 
 
+class TintOfAmbientModeOnly(Rendered):
+    VARIANT = '<Variant mode="AMBIENT" target="tintColor" value="#ff8000"/>'
+
+    def both(self, scene, head=""):
+        pictures, said, _ = render(watchface(scene, head), [{}, {"ambient": True}])
+        self.assertEqual(said, [])
+        return pictures
+
+    def test_picture(self):
+        for name, plain in (("grey", "#808080"), ("wide", "#00ff00")):
+            bright, dark = self.both(part(f'<Image resource="{name}"/>{self.VARIANT}', "PartImage", x=100, y=100, width=80, height=40))
+            self.at(bright, (140, 120), plain)
+            if name == "grey":
+                self.at(dark, (140, 120), "#804000")
+            self.assertNotEqual(dark.getpixel((140, 120)), bright.getpixel((140, 120)))
+
+    def test_group(self):
+        inner = part('<Rectangle x="50" y="50" width="100" height="100"><Fill color="#ffffff"/></Rectangle>')
+        bright, dark = self.both(f'<Group name="g" x="0" y="0" width="450" height="450">{self.VARIANT}{inner}</Group>')
+        self.at(bright, (100, 100), "#ffffff")
+        self.at(dark, (100, 100), "#ff8000")
+
+    def test_icon(self):
+        slot = ('<ComplicationSlot slotId="0" displayName="s" x="100" y="100" width="100" height="100" supportedTypes="MONOCHROMATIC_IMAGE">'
+                '<DefaultProviderPolicy defaultSystemProvider="WATCH_BATTERY" defaultSystemProviderType="MONOCHROMATIC_IMAGE"/>'
+                '<BoundingBox x="0" y="0" width="100" height="100"/><Complication type="MONOCHROMATIC_IMAGE">'
+                f'<PartImage x="0" y="0" width="100" height="100"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/>{self.VARIANT}</PartImage>'
+                "</Complication></ComplicationSlot>")
+        bright, dark = self.both(slot)
+        self.assertIn((255, 255, 255), {c for _, c in bright.getcolors(100000)})
+        self.assertIn((255, 128, 0), {c for _, c in dark.getcolors(100000)})
+        self.assertNotIn((255, 255, 255), {c for _, c in dark.getcolors(100000)})
+
+    def test_hand(self):
+        hand = ('<AnalogClock x="0" y="0" width="450" height="450"><HourHand resource="hand" x="215" y="100" width="10" height="125" pivotX="0.5" '
+                f'pivotY="1">{self.VARIANT}</HourHand></AnalogClock>')
+        bright, dark = self.both(hand)
+        self.at(bright, (220, 150), "#ff0000")
+        self.assertNotEqual(dark.getpixel((220, 150)), bright.getpixel((220, 150)))
+
+    def test_added(self):
+        scene = part('<Image resource="white"/><Transform target="tintColor" value="#00ff00" mode="BY"/>', "PartImage", x=100, y=100, width=40, height=40)
+        self.at(self.both(scene)[0], (120, 120), "#00ff00")
+
+    def test_written_as_nothing(self):
+        bright, dark = self.both(part(f'<Image resource="white"/>{self.VARIANT}', "PartImage", x=100, y=100, width=40, height=40, tintColor=""))
+        self.at(bright, (120, 120), "#ffffff")
+        self.at(dark, (120, 120), "#ff8000")
+
+
 if __name__ == "__main__":
     unittest.main()

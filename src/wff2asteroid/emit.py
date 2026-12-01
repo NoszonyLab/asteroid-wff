@@ -58,6 +58,10 @@ def num(value):
     return "0" if text in ("-0", "") else text
 
 
+# In the JavaScript of a tint that is not there always
+NO_TINT = '""'
+
+
 def q(text):
     return json.dumps(text, ensure_ascii=False)
 
@@ -288,7 +292,7 @@ class Emitter:
             value = t.need("value")
             js = self.color(value, scope, t) if "olor" in target and value.startswith("#") else self.js(value, scope, t)
             mode = t.get("mode", "TO")
-            out[target] = f"{paren(out[target])} + {paren(js)}" if mode == "BY" else js
+            out[target] = f"{paren(out[target] or NO_TINT)} + {paren(js)}" if mode == "BY" else js
             animation = t.first("Animation")
             if animation is not None:
                 self.animation(animation.visit(), target, animations)
@@ -303,7 +307,7 @@ class Emitter:
             for a in ("duration", "startOffset", "interpolation", "controls", "angleDirection"):
                 if v.get(a) is not None:
                     self.approximate(v, "the change to ambient mode happens at once")
-            out[target] = f"root.ambient ? {paren(js)} : {paren(out[target])}"
+            out[target] = f"root.ambient ? {paren(js)} : {paren(out[target] or NO_TINT)}"
         for name in BOUNDED & set(out):
             # What an expression gives is bounded on the watch, as what is written is here
             if not NUMBER.match(out[name]):
@@ -415,8 +419,7 @@ class Emitter:
                 lines.append(f"Behavior on opacity {{ {animations['alpha']} }}")
         if a["tintColor"] and layer != "own":
             self.approximate(node, "tintColor of what is not a picture: as if that were grey")
-            lines.append("layer.enabled: true")
-            lines.append(f"layer.effect: Face.WffTint {{ tint: {a['tintColor']} }}")
+            lines += self.tint_lines(a["tintColor"])
         content = body(a)
         return block("Item", lines, content)
 
@@ -553,6 +556,13 @@ class Emitter:
                 return f"root.option_{match[1]}", {o: v[int(match[2])] for o, v in c["colors"].items()}
         return None
 
+    @staticmethod
+    def tint_lines(tint):
+        """A colour over an item, if it is there always or in ambient mode only"""
+        if NO_TINT not in tint:
+            return ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
+        return [f'layer.enabled: {paren(tint)} !== ""', f'layer.effect: Face.WffTint {{ tint: {paren(tint)} || "white" }}']
+
     def tinted_source(self, resource, node, tint, filters=None):
         """JavaScript of the file of a picture with a colour that changes, and whether the colour is in it"""
         tints = self.option_tints(tint)
@@ -662,7 +672,8 @@ class Emitter:
             resource, tint = image.need("resource"), a["tintColor"]
             if resource.startswith("["):
                 source = self.source(resource[1:-1], scope, image)
-                return block("Face.WffIcon", ["anchors.fill: parent", f"name: {source}"] + ([f"color: {tint}"] if tint else []))
+                shown = f'{paren(tint)} || "white"' if NO_TINT in tint else tint
+                return block("Face.WffIcon", ["anchors.fill: parent", f"name: {source}"] + ([f"color: {shown}"] if tint else []))
             constant = bool(re.fullmatch(r'"#[0-9A-Fa-f]+"', tint))
             file, w, h = self.image(resource, image, json.loads(tint) if constant else None, filters)
             shown = q(self.name + "/" + file)
@@ -677,7 +688,7 @@ class Emitter:
                 lines += [f"sourceSize: Qt.size({a['width']}, {a['height']})"]
             lines.append("smooth: true")
             if tint and not constant and not done:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
+                lines += self.tint_lines(tint)
             return block("Image", lines)
         return self.item(node, scope, body, layer="own")
 
@@ -1376,7 +1387,7 @@ class Emitter:
                 shown, done = self.tinted_source(resource, node, tint)
             lines = ["anchors.fill: parent", f"source: {shown}", "smooth: true", "antialiasing: true"]
             if tint and not constant and not done:
-                lines += ["layer.enabled: true", f"layer.effect: Face.WffTint {{ tint: {tint} }}"]
+                lines += self.tint_lines(tint)
             return block("Image", lines)
         return self.item(node, scope, body, layer="own", turn=angle)
 
