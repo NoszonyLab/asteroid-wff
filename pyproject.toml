@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wff2asteroid"
-version = "0.2.0"
+version = "0.3.0"
 description = "Converts watch faces of the Watch Face Format to AsteroidOS"
 readme = "README.md"
 license = "GPL-3.0-or-later AND BSD-3-Clause"
