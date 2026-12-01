@@ -9,7 +9,7 @@ class ConversionError(Exception):
 
 @dataclass(frozen=True)
 class Entry:
-    kind: str       # "approximated", "refused", "unused"
+    kind: str       # "approximated", "refused", "unused", "note"
     line: int       # of watchface.xml, 0 for none
     message: str
 
@@ -37,9 +37,12 @@ class Report:
     def unused(self, line, message):
         self._add("unused", line, message)
 
+    def note(self, line, message):
+        self._add("note", line, message)
+
     @property
     def entries(self):
-        order = {"refused": 0, "approximated": 1, "unused": 2}
+        order = {"refused": 0, "approximated": 1, "unused": 2, "note": 3}
         found = [Entry(kind, line, message + (f" ({count} times)" if count > 1 else ""))
                  for (kind, message), (line, count) in self._entries.items()]
         return sorted(found, key=lambda e: (order[e.kind], e.line))

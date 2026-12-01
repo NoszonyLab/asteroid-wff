@@ -36,6 +36,7 @@ It prints what it had to approximate or refuse, with the lines of `watchface.xml
 | `--allow-missing` | go on without what is refused |
 | `--font-rights` | take fonts along that do not say they may be passed on |
 | `--preview IMAGE` | another preview than the face's own |
+| `--require-ambient-offload` | fail without an `ambient.json`, see below |
 | `--ipk` | also a package, with `--package-version` and `--license` |
 
 Sources for complications: `battery`, `steps`, `heart-rate`, `notifications`, `date`, `weekday`, `temperature`,
@@ -63,7 +64,10 @@ The options of a face are in dconf below `/org/asteroidos/watchfaces/<name>/`, t
 - sources of other apps: a slot gets the nearest one of the watch, or stays empty
 - pictures from the phone, animated pictures, taps on a face, motion effects
 
-With a display offload the ambient mode is the one of the offload, not that of the face.
+A watch whose display shows the time by itself in ambient mode does not draw the face then. For a face whose ambient
+mode is one or two digital clocks in bitmap fonts, over rectangles and pictures that stand still, the converter writes
+`<name>/ambient.json` with pictures: the launcher can give those to the display, and they look like the face. For
+other faces the report says why there is no such file; `--require-ambient-offload` makes that an error.
 
 ## How it works
 

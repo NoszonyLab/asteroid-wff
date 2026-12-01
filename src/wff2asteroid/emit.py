@@ -7,7 +7,7 @@ import re
 
 from PIL import Image, ImageChops, ImageEnhance, UnidentifiedImageError
 
-from . import coverage, expr, fonts, ground, sources
+from . import ambient, coverage, expr, fonts, ground, sources
 from .report import ConversionError, Report
 from .tree import MOST, parse, to_float
 
@@ -1577,7 +1577,21 @@ class Emitter:
             raise ConversionError(f"the face has no {', '.join(sorted(self.unused_defaults))}")
         self.write_fonts()
         self.files[f"{self.name}.qml"] = "\n".join(self.document(a["backgroundColor"], content, scene)).encode() + b"\n"
+        self.ambient_file(scene)
         return self.files
+
+    def ambient_file(self, scene):
+        """The file for the display hardware, where the face is of the kind"""
+        self.ambient_reason = None
+        try:
+            files, brightest = ambient.build(self, scene)
+        except ambient.Cannot as e:
+            self.ambient_reason = str(e)
+            self.report.note(e.line, f"no ambient.json for the display hardware: {e}")
+            return
+        self.files.update(files)
+        if brightest > ambient.WARNED:
+            self.report.note(0, f"ambient mode lights {round(brightest * 100)} % of the screen")
 
     def on_ground(self, scene, color):
         """The content of the scene. What of it is only its background can give way to the wallpaper."""

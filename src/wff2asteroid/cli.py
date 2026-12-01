@@ -18,6 +18,7 @@ def arguments():
     p.add_argument("--set", action="append", default=[], metavar="ID=VALUE",
                    help="default of a configuration, or of a complication slot (slot0=battery)")
     p.add_argument("--background", choices=("wallpaper", "own"), help="default of the background (default: the wallpaper, if that of the face is plain)")
+    p.add_argument("--require-ambient-offload", action="store_true", help="fail without an ambient.json")
     p.add_argument("--ipk", action="store_true", help="also build a package")
     p.add_argument("--package-version", default="1.0", metavar="VERSION")
     p.add_argument("--license", default="unknown", help="licence of the face, for the package")
@@ -40,11 +41,14 @@ def run(args):
             raise ConversionError(f"--set {pair}: ID=VALUE")
         defaults[key] = value
     report = Report()
-    files = emit.Emitter(face, name, report, defaults, args.font_rights, args.background).emit()
+    emitter = emit.Emitter(face, name, report, defaults, args.font_rights, args.background)
+    files = emitter.emit()
     for entry in report.entries:
         print(entry, file=sys.stderr)
     if report.refusals and not args.allow_missing:
         raise ConversionError(f"{len(report.refusals)} refused, see above (--allow-missing goes on without them)")
+    if args.require_ambient_offload and emitter.ambient_reason:
+        raise ConversionError(f"no ambient.json: {emitter.ambient_reason}")
     image = pathlib.Path(args.preview).read_bytes() if args.preview else face.images.get(face.preview, ("", None))[1]
     tree = package.layout(name, files, preview.sizes(name, image) if image else {})
     root = package.write(args.output, name, tree)
